@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from pathlib import Path
 
@@ -5,8 +6,13 @@ from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
-# Keep the database beside this service's code.
-DB_PATH = Path(__file__).resolve().parent / "catalog.db"
+# Use the configured database path in Docker, or a local file by default.
+DB_PATH = Path(
+    os.environ.get(
+        "CATALOG_DB_PATH",
+        str(Path(__file__).resolve().parent / "catalog.db"),
+    )
+)
 
 
 def get_connection():
