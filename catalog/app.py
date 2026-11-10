@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 
@@ -48,6 +48,7 @@ def initialize_database():
     ]
 
     connection = get_connection()
+
     try:
         with connection:
             connection.execute("""
@@ -60,7 +61,7 @@ def initialize_database():
                 )
             """)
 
-            # Existing books keep their saved prices and quantities.
+            # Preserve saved prices and quantities when restarting.
             connection.executemany("""
                 INSERT OR IGNORE INTO books
                     (id, title, topic, quantity, price)
@@ -81,6 +82,7 @@ def home():
 @app.get("/search/<topic>")
 def search(topic):
     connection = get_connection()
+
     try:
         books = connection.execute(
             """
@@ -100,6 +102,7 @@ def search(topic):
 @app.get("/info/<int:item_number>")
 def info(item_number):
     connection = get_connection()
+
     try:
         book = connection.execute(
             """
@@ -116,6 +119,94 @@ def info(item_number):
         return jsonify({"error": "Book not found"}), 404
 
     return jsonify(dict(book))
+
+
+@app.patch("/update/<int:item_number>")
+def update(item_number):
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict) or not data:
+        return jsonify({
+            "error": "Send a non-empty JSON object"
+        }), 400
+
+    allowed_fields = {"price", "quantity_change"}
+
+    if not set(data).issubset(allowed_fields):
+        return jsonify({
+            "error": "Unsupported update field"
+        }), 400
+
+    if "price" in data:
+        price = data["price"]
+
+        if (
+            isinstance(price, bool)
+            or not isinstance(price, (int, float))
+            or not (0 <= price < float("inf"))
+        ):
+            return jsonify({
+                "error": "Price must be a finite non-negative number"
+            }), 400
+
+    # Positive values restock; negative values reduce stock.
+    quantity_change = data.get("quantity_change", 0)
+
+    if (
+        isinstance(quantity_change, bool)
+        or not isinstance(quantity_change, int)
+    ):
+        return jsonify({
+            "error": "quantity_change must be an integer"
+        }), 400
+
+    connection = get_connection()
+
+    try:
+        with connection:
+            # Serialize stock updates to prevent concurrent overselling.
+            connection.execute("BEGIN IMMEDIATE")
+
+            book = connection.execute(
+                "SELECT * FROM books WHERE id = ?",
+                (item_number,),
+            ).fetchone()
+
+            if book is None:
+                return jsonify({"error": "Book not found"}), 404
+
+            new_quantity = book["quantity"] + quantity_change
+
+            if new_quantity < 0:
+                return jsonify({
+                    "error": "Insufficient stock"
+                }), 409
+
+            # SQLite INTEGER values must fit in a signed 64-bit integer.
+            if new_quantity > 9223372036854775807:
+                return jsonify({
+                    "error": "Resulting quantity is too large"
+                }), 400
+
+            new_price = data.get("price", book["price"])
+
+            connection.execute(
+                """
+                UPDATE books
+                SET price = ?, quantity = ?
+                WHERE id = ?
+                """,
+                (new_price, new_quantity, item_number),
+            )
+
+            updated_book = connection.execute(
+                "SELECT * FROM books WHERE id = ?",
+                (item_number,),
+            ).fetchone()
+    finally:
+        connection.close()
+
+    return jsonify(dict(updated_book))
 
 
 initialize_database()
