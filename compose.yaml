@@ -19,6 +19,30 @@ services:
       retries: 3
       start_period: 10s
 
+  order:
+    build:
+      context: ./order
+    ports:
+      - "5002:5002"
+    environment:
+      CATALOG_URL: http://catalog:5001
+      ORDER_DB_PATH: /data/orders.db
+    volumes:
+      - order_data:/data
+    depends_on:
+      catalog:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:5002/', timeout=3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   frontend:
     build:
       context: ./frontend
@@ -29,6 +53,8 @@ services:
       ORDER_URL: http://order:5002
     depends_on:
       catalog:
+        condition: service_healthy
+      order:
         condition: service_healthy
     healthcheck:
       test:
@@ -43,3 +69,4 @@ services:
 
 volumes:
   catalog_data:
+  order_data:
