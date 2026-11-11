@@ -1,0 +1,9 @@
+Original quantity: 4
+Test stock: 3
+Concurrent purchase requests: 10
+Successful purchases (201): 3
+Rejected purchases (409): 7
+Successful order IDs: [2, 3, 4]
+Final quantity: 0
+PASS: concurrent purchases did not oversell stock.
+Restored quantity: 4

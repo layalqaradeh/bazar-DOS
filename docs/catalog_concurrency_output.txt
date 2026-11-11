@@ -1,0 +1,8 @@
+Original quantity: 4
+Test stock: 3
+Concurrent requests: 10
+Successful updates (200): 3
+Rejected updates (409): 7
+Final quantity: 0
+PASS: concurrent updates did not oversell stock.
+Restored quantity: 4
