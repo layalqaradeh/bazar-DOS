@@ -1,34 +1,56 @@
 # Bazar.com — DOS Lab 1
 
-A small book store implemented using Python, Flask, SQLite,
-and HTTP REST microservices.
+A small online bookstore implemented using Python, Flask, SQLite, and HTTP REST microservices.
 
-## Current progress
+## Project Overview
 
-Implemented:
-- Catalog search by topic.
-- Book information lookup.
-- Price and stock updates.
-- Input validation and protection against negative stock.
-- Persistent SQLite storage.
-- Catalog container managed with Docker Compose.
+Bazar.com is a small online bookstore developed using a three-tier microservices architecture. The system is implemented with Python, Flask, SQLite, and REST APIs.
 
-Still to be implemented:
-- Frontend service.
-- Order service.
-- Command-line client.
-- Full three-service deployment and integration tests.
-- Final design report.
+The project consists of three independent services:
+
+- **Frontend Service:** Receives client requests and forwards them to the appropriate service.
+- **Catalog Service:** Manages book information, searching, prices, and inventory.
+- **Order Service:** Processes book purchases and stores order records.
+
+A command-line client allows users to search for books, view book details, and purchase books.
+
+## Implemented Features
+
+- Search for books by topic.
+- Retrieve book details using the book ID.
+- Update book prices and quantities.
+- Purchase books and automatically decrease inventory.
+- Prevent purchases when stock is insufficient.
+- Handle concurrent inventory updates and purchase requests.
+- Store catalog and order data in persistent SQLite databases.
+- Run all three services using Docker Compose.
+- Communicate between services using HTTP REST APIs.
+- Handle invalid requests and service errors.
+
+## Testing
+
+The following operations were tested successfully:
+
+- Book search and information lookup.
+- Book purchasing and inventory updates.
+- Invalid book ID handling.
+- Concurrent purchase requests.
+- Concurrent catalog stock updates.
+- Command-line client operations.
+
+Test results and documentation are available in the `docs` directory.
 
 ## Requirements
 
 For Docker deployment:
+
 - Docker Desktop with the Linux engine running.
 - Docker Compose.
 
 For local Python development:
-- Python 3.14.
-- Dependencies listed in requirements.txt.
+
+- Python 3.
+- Dependencies listed in `requirements.txt`.
 
 ## Run with Docker Compose
 
@@ -38,20 +60,37 @@ From the repository root:
 docker compose up --build -d
 ```
 
-Check the service:
+Check the services:
 
 ```powershell
 docker compose ps
 ```
 
-View logs:
+View Catalog logs:
 
 ```powershell
 docker compose logs catalog
 ```
 
-The current Compose configuration runs the Catalog service only.
-The other two services will be added later.
+View Order logs:
+
+```powershell
+docker compose logs order
+```
+
+View Frontend logs:
+
+```powershell
+docker compose logs frontend
+```
+
+Docker Compose runs all three services in separate containers:
+
+- Frontend: http://localhost:5000
+- Catalog: http://localhost:5001
+- Order: http://localhost:5002
+
+The services communicate using HTTP REST APIs. Docker Compose uses health checks to make sure dependent services start after the required services become healthy.
 
 ## Try the Catalog API
 
@@ -75,26 +114,29 @@ Invoke-RestMethod -Method Patch -Uri "http://localhost:5001/update/2" -ContentTy
 
 Each successful stock update changes the saved quantity.
 
-## Persistent data
+## Persistent Data
 
-Docker stores the database in the catalog_data named volume.
-Running the following preserves the volume:
+The system uses SQLite databases to store data persistently.
+
+- **Catalog Service:** Stores book information, prices, and stock quantities in the `catalog_data` Docker volume.
+- **Order Service:** Stores purchase records in the `order_data` Docker volume.
+
+Docker Compose preserves both volumes when containers are stopped or restarted.
+
+To stop and restart the services without deleting stored data:
 
 ```powershell
 docker compose down
 docker compose up -d
 ```
 
-Do not add the -v option to down unless you intend to delete
-the stored database.
+Do not use `docker compose down -v` unless you want to delete the stored databases.
 
-The Docker database is separate from catalog/catalog.db
-used during local Python development.
+The Docker databases are separate from databases used during local Python development.
 
-New databases start with the initial book records.
-Git does not synchronize database contents between developers.
+New Catalog databases start with the initial book records. Git does not synchronize database contents between developers.
 
-## Run locally without Docker
+## Run Locally without Docker
 
 Create a virtual environment:
 
@@ -114,14 +156,54 @@ Start Catalog:
 .\.venv\Scripts\python.exe catalog\app.py
 ```
 
-Stop the Docker Catalog service before running locally
-on the same port:
+Stop the Docker Catalog service before running it locally on the same port:
 
 ```powershell
 docker compose stop catalog
 ```
 
+These commands describe running the Catalog service locally. To run the complete three-service system, use Docker Compose as described above.
+
+## Command-Line Client
+
+The command-line client runs on the host machine and communicates with the Frontend service on port 5000.
+
+Make sure all three Docker containers are running before using the client.
+
+Search for books:
+
+```powershell
+python client/client.py search "distributed systems"
+```
+
+View book information:
+
+```powershell
+python client/client.py info 2
+```
+
+Purchase a book:
+
+```powershell
+python client/client.py purchase 2
+```
+
+A successful purchase creates an order and decreases the available stock by one.
+
 ## Documentation
 
-- docs/catalog-api.md: Catalog API and integration contract.
-- docs/catalog-output.txt: Recorded local Catalog output.
+The `docs` directory contains the project documentation and recorded test results.
+
+- `catalog-api.md`: Catalog API documentation.
+- `integration.md`: Communication between the three services.
+- `catalog-output.txt`: Catalog test results.
+- `docker-catalog-output.txt`: Docker Catalog test results.
+- `purchase-output.txt`: Purchase test results.
+- `purchase-errors-output.txt`: Purchase error handling results.
+- `catalog-concurrency-output.txt`: Existing Catalog concurrency test output.
+- `purchase-concurrency-output.txt`: Existing purchase concurrency test output.
+- `catalog_concurrency_output.txt`: Additional concurrent Catalog update test results.
+- `purchase_concurrency_output.txt`: Additional concurrent purchase test results.
+- `order-persistence-output.txt`: Order persistence test results.
+
+The project design report describes the architecture, implementation decisions, limitations, and possible improvements.
