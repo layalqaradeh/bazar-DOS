@@ -3,7 +3,7 @@
 Date: 2026-12-18
 Branch: waad-lab2
 
-The initial implementation was prepared by the team with Codex assistance. I executed the local verification tests on my machine.
+The initial implementation was prepared by the team with AI assistance. I executed the local verification tests on my machine.
 
 Command: python tests/lab2.py
 
@@ -23,3 +23,4 @@ Command: python tests/lab2.py
 - Latency reduction: 57.2%.
 
 All automated local tests passed without Docker.
+
