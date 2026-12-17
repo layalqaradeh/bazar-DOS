@@ -1,3 +1,5 @@
+import uuid
+import urllib.request
 import os
 import sqlite3
 from pathlib import Path
@@ -127,6 +129,17 @@ def info(item_number):
     return jsonify(dict(book))
 
 
+def notify(item, token, action):
+    base = os.getenv("FRONTEND_URL", "http://127.0.0.1:5000").rstrip("/")
+    req = urllib.request.Request(
+        f"{base}/internal/cache/{item}/{action}", method="POST",
+        headers={"X-Write-ID": token},
+    )
+    with urllib.request.urlopen(req, timeout=3) as response:
+        if response.status != 204:
+            raise OSError("Cache did not acknowledge notification")
+
+
 @app.patch("/update/<int:item_number>")
 def update(item_number):
     data = request.get_json(silent=True)
@@ -166,6 +179,8 @@ def update(item_number):
             "error": "quantity_change must be an integer"
         }), 400
 
+    token = uuid.uuid4().hex
+    started = False
     connection = get_connection()
 
     try:
@@ -194,6 +209,12 @@ def update(item_number):
                     "error": "Resulting quantity is too large"
                 }), 400
 
+            try:
+                notify(item_number, token, "begin")
+                started = True
+            except OSError:
+                return jsonify(error="Cache invalidation failed"), 503
+
             new_price = data.get("price", book["price"])
 
             connection.execute(
@@ -211,6 +232,12 @@ def update(item_number):
             ).fetchone()
     finally:
         connection.close()
+        if started:
+            try:
+                notify(item_number, token, "end")
+            except OSError:
+                # The frontend safely bypasses this entry until recovery.
+                app.logger.exception("Cache release failed for %s", item_number)
 
     return jsonify(dict(updated_book))
 

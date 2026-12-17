@@ -1,3 +1,21 @@
+# Lab 2 | Frontend and cache invalidation
+
+Run `docker compose up --build` from the repository root with ports 5000-5002 free.
+This branch uses the Lab 1 catalog and order services. See the [measurements](docs/layal-results.md).
+Run `curl.exe -i http://localhost:5000/info/1` twice to see MISS then HIT on a fresh cache.
+Search and purchase bypass caching. Set CACHE_ENABLED=0 to disable lookup caching.
+CATALOG_URLS and ORDER_URLS accept comma-separated URLs for round-robin routing.
+Run one threaded frontend process. Catalog updates require the frontend at FRONTEND_URL.
+Before writing, the catalog requests eviction and disables caching for that item until
+commit or rollback. An unsuccessful begin blocks the write. A lost end keeps the item
+uncached until recovery. Use a trusted lab network for the internal notification routes.
+
+Install dependencies with `python -m pip install -r requirements.txt`, then run
+`python tests/layal_frontend.py`. Tests use temporary databases and two HTTP listeners
+per backend to exercise routing. Independent replica synchronization is outside this branch.
+
+## Lab 1 reference
+
 # Bazar.com — DOS Lab 1
 
 A small online bookstore implemented using Python, Flask, SQLite, and HTTP REST microservices.

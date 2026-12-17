@@ -1,7 +1,9 @@
 import os
 
 import requests
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
+from threading import Lock
+from itertools import cycle
 
 app = Flask(__name__)
 
@@ -18,6 +20,37 @@ ORDER_URL = os.environ.get(
 
 # Connection timeout and response timeout, in seconds.
 HTTP_TIMEOUT = (5, 40)
+
+
+def pool(name, default):
+    return cycle([u.strip().rstrip("/") for u in os.getenv(name, default).split(",") if u.strip()] or [default])
+
+
+catalogs = pool("CATALOG_URLS", CATALOG_URL)
+orders = pool("ORDER_URLS", ORDER_URL)
+lock = Lock()
+cache = {}
+pending = {}
+generation = 0
+enabled = os.getenv("CACHE_ENABLED", "1") == "1"
+
+
+@app.post("/internal/cache/<int:item>/<action>")
+def invalidate(item, action):
+    global generation
+    token = request.headers.get("X-Write-ID")
+    if not token or action not in ("begin", "end"):
+        return jsonify(error="Invalid write notification"), 400
+    with lock:
+        generation += 1
+        cache.pop(item, None)
+        if action == "begin":
+            pending.setdefault(item, set()).add(token)
+        elif item in pending:
+            pending[item].discard(token)
+            if not pending[item]:
+                del pending[item]
+    return "", 204
 
 
 def forward_request(method, url, service_name):
@@ -69,40 +102,39 @@ def home():
     })
 
 
+def route_to(pool, path, service, method="GET"):
+    with lock:
+        base = next(pool)
+    response, status = forward_request(method, base + path, service)
+    response.headers["X-Backend"] = base
+    return response, status
+
+
 @app.get("/search/<topic>")
 def search(topic):
-    # Encode the topic before placing it in the downstream URL.
-    encoded_topic = requests.utils.quote(topic, safe="")
-
-    app.logger.info("Search requested: %s", topic)
-
-    return forward_request(
-        "GET",
-        f"{CATALOG_URL}/search/{encoded_topic}",
-        "Catalog",
-    )
+    return route_to(catalogs, "/search/" + requests.utils.quote(topic, safe=""), "Catalog")
 
 
 @app.get("/info/<int:item_number>")
 def info(item_number):
-    app.logger.info("Book information requested: %s", item_number)
+    with lock:
+        version = generation
+        use_cache = enabled and item_number not in pending
+        if use_cache and item_number in cache:
+            return jsonify(cache[item_number]), 200, {"X-Cache": "HIT"}
 
-    return forward_request(
-        "GET",
-        f"{CATALOG_URL}/info/{item_number}",
-        "Catalog",
-    )
+    response, status = route_to(catalogs, f"/info/{item_number}", "Catalog")
+    response.headers["X-Cache"] = "MISS" if use_cache else "BYPASS"
+    with lock:
+        # A lookup started before a write must never refill the cache afterwards.
+        if use_cache and status == 200 and generation == version:
+            cache[item_number] = response.get_json()
+    return response, status
 
 
 @app.post("/purchase/<int:item_number>")
 def purchase(item_number):
-    app.logger.info("Purchase requested: %s", item_number)
-
-    return forward_request(
-        "POST",
-        f"{ORDER_URL}/purchase/{item_number}",
-        "Order",
-    )
+    return route_to(orders, f"/purchase/{item_number}", "Order", "POST")
 
 
 if __name__ == "__main__":
