@@ -1,0 +1,17 @@
+GET 5000/ 200   {"message":"Frontend service is running","service":"frontend"}
+GET 5001/ 200   {"message":"Catalog service is running","service":"catalog"}
+GET 5002/ 200   {"message":"Order service is running","service":"order"}
+GET 5003/ 200   {"message":"Catalog service is running","service":"catalog"}
+GET 5004/ 200   {"message":"Order service is running","service":"order"}
+GET 5000/info/7 200 MISS http://catalog:5001 {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+GET 5000/info/7 200 HIT  {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+POST 5000/purchase/7 201  http://order:5002 {"item_number":7,"order_id":1,"price":30.0,"title":"Spring in the Pioneer Valley"}
+GET 5000/info/7 200 MISS http://catalog2:5001 {"id":7,"price":30.0,"quantity":9,"title":"Spring in the Pioneer Valley","topic":"spring"}
+POST 5000/purchase/7 201  http://order2:5002 {"item_number":7,"order_id":2,"price":30.0,"title":"Spring in the Pioneer Valley"}
+GET 5000/info/7 200 MISS http://catalog:5001 {"id":7,"price":30.0,"quantity":8,"title":"Spring in the Pioneer Valley","topic":"spring"}
+PATCH 5003/update/7 200   {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+GET 5001/info/7 200   {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+GET 5003/info/7 200   {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+GET 5000/info/7 200 MISS http://catalog2:5001 {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+GET 5000/info/7 200 HIT  {"id":7,"price":30.0,"quantity":10,"title":"Spring in the Pioneer Valley","topic":"spring"}
+Identical order logs: [(1, 7, 'Spring in the Pioneer Valley', 30.0, '2026-12-17 20:03:54'), (2, 7, 'Spring in the Pioneer Valley', 30.0, '2026-12-17 20:03:54')]

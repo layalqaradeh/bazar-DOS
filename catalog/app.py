@@ -1,3 +1,7 @@
+import json
+import urllib.error
+import uuid
+import urllib.request
 import os
 import sqlite3
 from pathlib import Path
@@ -51,6 +55,9 @@ def initialize_database():
             6,
             30,
         ),
+        (5, "How to finish Project 3 on time", "undergraduate school", 10, 30),
+        (6, "Why theory classes are so hard.", "undergraduate school", 10, 30),
+        (7, "Spring in the Pioneer Valley", "spring", 10, 30),
     ]
 
     connection = get_connection()
@@ -110,6 +117,9 @@ def info(item_number):
     connection = get_connection()
 
     try:
+        if PEER:
+            # Avoid reading the previous primary value after the peer commits.
+            connection.execute("BEGIN IMMEDIATE")
         book = connection.execute(
             """
             SELECT id, title, topic, quantity, price
@@ -127,6 +137,56 @@ def info(item_number):
     return jsonify(dict(book))
 
 
+def notify(item, token, action):
+    base = os.getenv("FRONTEND_URL", "http://127.0.0.1:5000").rstrip("/")
+    req = urllib.request.Request(
+        f"{base}/internal/cache/{item}/{action}", method="POST",
+        headers={"X-Write-ID": token},
+    )
+    with urllib.request.urlopen(req, timeout=3) as response:
+        if response.status != 204:
+            raise OSError("Cache did not acknowledge notification")
+
+
+PRIMARY = os.getenv("PRIMARY_URL")
+PEER = os.getenv("PEER_URL")
+KEY = os.getenv("REPLICA_KEY")
+
+
+def send_json(url, method, data):
+    req = urllib.request.Request(
+        url, data=json.dumps(data).encode(), method=method,
+        headers={"Content-Type": "application/json", "X-Replica-Key": KEY or ""},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            return jsonify(json.load(response)), response.status
+    except urllib.error.HTTPError as exc:
+        return jsonify(error="Catalog rejected write"), exc.code
+    except (OSError, ValueError):
+        return jsonify(error="Catalog unavailable; verify outcome before retry"), 503
+
+
+@app.put("/internal/books/<int:item>")
+def replicate(item):
+    if not PRIMARY or not KEY or request.headers.get("X-Replica-Key") != KEY:
+        return jsonify(error="Forbidden"), 403
+    data = request.get_json()
+    db = get_connection()
+    try:
+        with db:
+            # The primary holds its write lock and the cache fence until ACK.
+            cursor = db.execute(
+                "UPDATE books SET quantity=?, price=? WHERE id=? AND quantity=? AND price=?",
+                (data["quantity"], data["price"], item, data["old_quantity"], data["old_price"]),
+            )
+            if not cursor.rowcount:
+                return jsonify(error="Replica state mismatch"), 409
+    finally:
+        db.close()
+    return jsonify(ok=True)
+
+
 @app.patch("/update/<int:item_number>")
 def update(item_number):
     data = request.get_json(silent=True)
@@ -135,6 +195,9 @@ def update(item_number):
         return jsonify({
             "error": "Send a non-empty JSON object"
         }), 400
+
+    if PRIMARY:
+        return send_json(f"{PRIMARY}/update/{item_number}", "PATCH", data)
 
     allowed_fields = {"price", "quantity_change"}
 
@@ -166,6 +229,8 @@ def update(item_number):
             "error": "quantity_change must be an integer"
         }), 400
 
+    token = uuid.uuid4().hex
+    started = False
     connection = get_connection()
 
     try:
@@ -194,6 +259,12 @@ def update(item_number):
                     "error": "Resulting quantity is too large"
                 }), 400
 
+            try:
+                notify(item_number, token, "begin")
+                started = True
+            except OSError:
+                return jsonify(error="Cache invalidation failed"), 503
+
             new_price = data.get("price", book["price"])
 
             connection.execute(
@@ -205,12 +276,27 @@ def update(item_number):
                 (new_price, new_quantity, item_number),
             )
 
+            if PEER:
+                _, status = send_json(f"{PEER}/internal/books/{item_number}", "PUT", {
+                    "quantity": new_quantity, "price": new_price,
+                    "old_quantity": book["quantity"], "old_price": book["price"],
+                })
+                if status != 200:
+                    connection.rollback()
+                    return jsonify(error="Replica not confirmed; check both databases"), 503
+
             updated_book = connection.execute(
                 "SELECT * FROM books WHERE id = ?",
                 (item_number,),
             ).fetchone()
     finally:
         connection.close()
+        if started:
+            try:
+                notify(item_number, token, "end")
+            except OSError:
+                # The frontend safely bypasses this entry until recovery.
+                app.logger.exception("Cache release failed for %s", item_number)
 
     return jsonify(dict(updated_book))
 

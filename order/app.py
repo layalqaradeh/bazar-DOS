@@ -1,10 +1,11 @@
 import logging
+from threading import Lock
 import os
 import sqlite3
 from pathlib import Path
 
 import requests
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 
 app = Flask(__name__)
 app.logger.setLevel(logging.INFO)
@@ -112,8 +113,51 @@ def home():
     })
 
 
+PRIMARY = os.getenv("PRIMARY_URL")
+PEER = os.getenv("PEER_URL")
+KEY = os.getenv("REPLICA_KEY")
+writer = Lock()
+
+
+@app.put("/internal/orders")
+def replicate():
+    if not PRIMARY or not KEY or request.headers.get("X-Replica-Key") != KEY:
+        return jsonify(error="Forbidden"), 403
+    row = request.get_json()
+    db = get_connection()
+    try:
+        with db:
+            db.execute("""
+                INSERT INTO orders (id, item_number, title, price, created_at)
+                VALUES (:id, :item_number, :title, :price, :created_at)
+            """, row)
+    except sqlite3.IntegrityError:
+        return jsonify(error="Order ID conflict"), 409
+    finally:
+        db.close()
+    return jsonify(ok=True)
+
+
 @app.post("/purchase/<int:item_number>")
 def purchase(item_number):
+    if PRIMARY:
+        try:
+            response = requests.post(f"{PRIMARY}/purchase/{item_number}", timeout=(3, 32))
+            return jsonify(response.json()), response.status_code
+        except (requests.RequestException, ValueError):
+            return jsonify(error="Purchase outcome unknown; do not retry"), 503
+
+    # One sequencer allocates order IDs and prevents competing stock checks.
+    with writer:
+        return record_purchase(item_number)
+
+
+def record_purchase(item_number):
+    if PEER:
+        try:
+            requests.get(PEER + "/", timeout=2).raise_for_status()
+        except requests.RequestException:
+            return jsonify(error="Order replica offline"), 503
     # First verify that the book exists and is in stock.
     book, error = catalog_request("GET", f"/info/{item_number}")
 
@@ -152,6 +196,20 @@ def purchase(item_number):
                     ),
                 )
                 order_id = cursor.lastrowid
+                if PEER:
+                    row = connection.execute(
+                        "SELECT * FROM orders WHERE id=?", (order_id,)
+                    ).fetchone()
+                    try:
+                        reply = requests.put(
+                            PEER + "/internal/orders", json=dict(row),
+                            headers={"X-Replica-Key": KEY or ""}, timeout=5,
+                        )
+                        reply.raise_for_status()
+                    except requests.RequestException:
+                        # Keep the primary record because stock was already reduced.
+                        return jsonify(error="Order replication uncertain; reconcile before retry",
+                                       order_id=order_id), 503
         finally:
             connection.close()
 

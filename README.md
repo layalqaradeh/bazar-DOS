@@ -1,3 +1,38 @@
+# Bazar.com | Lab 2
+
+[Design and performance report (PDF)](docs/lab2-report.pdf) · [Setup and architecture](docs/lab2-design.md) · [Results](docs/lab2-results.md) · [Docker output](docs/lab2-docker.txt)
+
+## Run Lab 2
+
+Start Docker Desktop and free ports 5000–5004. In PowerShell at the repository root:
+
+```powershell
+$env:REPLICA_KEY = [guid]::NewGuid().ToString('N')
+docker compose -f compose.lab2.yaml up -d --build
+docker compose -f compose.lab2.yaml ps
+curl.exe -i http://localhost:5000/info/5
+curl.exe -i http://localhost:5000/info/5
+```
+
+Expect five services and a MISS followed by a HIT on a cold cache.
+Keep the key in the same shell. Stop with `docker compose -f compose.lab2.yaml down`.
+
+## Verify with temporary databases
+
+```powershell
+python -m pip install -r requirements.txt
+python tests/lab2.py
+python tests/layal_frontend.py
+```
+
+The first test exercises four independent databases. The second isolates frontend
+routing and caching. See [frontend measurements](docs/layal-results.md) and
+[replication verification](docs/waad-review.md) for separate runs.
+
+## Lab 1 archive
+
+The instructions below apply to the original three-service configuration.
+
 # Bazar.com — DOS Lab 1
 
 A small online bookstore implemented using Python, Flask, SQLite, and HTTP REST microservices.
